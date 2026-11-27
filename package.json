@@ -1,0 +1,17 @@
+{
+  "name": "spbu-nusantara",
+  "version": "1.0.0",
+  "description": "SPBU Nusantara - game simulator SPBU",
+  "scripts": {},
+  "author": "",
+  "dependencies": {
+    "@netlify/database": "^2.0.4"
+  },
+  "devDependencies": {
+    "@netlify/database-dev": "^1.0.2",
+    "@netlify/functions": "^6.1.2",
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "type": "module"
+}
