@@ -2,7 +2,9 @@
   "name": "spbu-nusantara",
   "version": "1.0.0",
   "description": "SPBU Nusantara - game simulator SPBU",
-  "scripts": {},
+  "scripts": {
+    "test": "node --test --test-force-exit \"tests/*.test.mjs\""
+  },
   "author": "",
   "dependencies": {
     "@netlify/database": "^2.0.4"

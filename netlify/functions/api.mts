@@ -8,7 +8,7 @@ const EVENT_NAME = () => env("EVENT_NAME", "Event SPBU Nusantara");
 const EVENT_START = () => new Date(env("EVENT_START", "2026-11-30T00:00:00+07:00"));
 const EVENT_END = () => new Date(env("EVENT_END", "2026-12-06T23:59:59+07:00"));
 const SESSION_DAYS = 30;
-const MIN_SECONDS_BETWEEN_DAYS = 100; // satu hari game = 120 detik
+const MIN_SECONDS_BETWEEN_DAYS = 20; // satu hari = 4–7 pelanggan, paling cepat ±40 detik
 
 let _db: ReturnType<typeof getDatabase> | null = null;
 const db = () => (_db ??= getDatabase());
