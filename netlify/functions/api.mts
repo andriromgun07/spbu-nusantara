@@ -46,7 +46,22 @@ function eventInfo() {
   const status = now < start ? "upcoming" : now > end ? "ended" : "live";
   return { name: EVENT_NAME(), start: start.toISOString(), end: end.toISOString(), now: now.toISOString(), status };
 }
-const publicPlayer = (p: any) => ({ id: String(p.id), username: p.username, name: p.display_name, team: p.team });
+const maskEmail = (e: string | null) => {
+  if (!e) return "";
+  const [u, d] = e.split("@");
+  return (u.length <= 2 ? u[0] + "*" : u.slice(0, 2) + "***") + "@" + d;
+};
+const publicPlayer = (p: any) => ({ id: String(p.id), username: p.username, name: p.display_name, team: p.team, email: maskEmail(p.email) });
+const EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[a-z]{2,24}$/i;
+const MAX_PLAYERS_PER_EMAIL = 8;
+
+// Rentang waktu papan juara: "event" = selama event, "latihan" = sebelum event mulai.
+function periodRange(period: string, ev = eventInfo()) {
+  return period === "latihan"
+    ? { period: "latihan", from: "2000-01-01T00:00:00Z", to: ev.start }
+    : { period: "event", from: ev.start, to: ev.end };
+}
+const defaultPeriod = (ev = eventInfo()) => (ev.status === "upcoming" ? "latihan" : "event");
 
 async function createSession(playerId: number | string) {
   const token = randomBytes(32).toString("base64url");
@@ -66,6 +81,40 @@ async function auth(req: Request) {
 }
 
 // ---------- handler ----------
+// Main tanpa PIN: nama + email. Nama+email yang sama = melanjutkan progres yang sama.
+async function join(req: Request) {
+  const b = await body(req);
+  const name = cleanText(b.name, 20);
+  const email = String(b.email ?? "").trim().toLowerCase();
+  const team = cleanText(b.team, 24);
+  if (name.length < 2) throw new HttpError(400, "Isi nama panggilan (minimal 2 huruf).");
+  if (email.length > 254 || !EMAIL_RE.test(email)) throw new HttpError(400, "Alamat email belum benar. Contoh: nama@gmail.com");
+  const find = () => db().sql`SELECT * FROM players WHERE email = ${email} AND lower(display_name) = lower(${name})`;
+  let rows = await find();
+  let created = false;
+  if (!rows.length) {
+    const c = await db().sql`SELECT COUNT(*)::int AS n FROM players WHERE email = ${email}`;
+    if ((c[0] as any).n >= MAX_PLAYERS_PER_EMAIL)
+      throw new HttpError(400, `Satu email paling banyak untuk ${MAX_PLAYERS_PER_EMAIL} pemain.`);
+    const slug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "").slice(0, 12) || "pemain";
+    const username = `${slug}.${randomBytes(3).toString("hex")}`;
+    rows = await db().sql`
+      INSERT INTO players (username, display_name, team, email)
+      VALUES (${username}, ${name}, ${team}, ${email})
+      ON CONFLICT DO NOTHING RETURNING *`;
+    created = rows.length > 0;
+    if (!created) rows = await find(); // didaftarkan bersamaan dari perangkat lain
+    if (!rows.length) throw new HttpError(409, "Coba lagi sebentar.");
+  } else if (team && team !== (rows[0] as any).team) {
+    rows = await db().sql`UPDATE players SET team = ${team} WHERE id = ${(rows[0] as any).id} RETURNING *`;
+  }
+  const p = rows[0] as any;
+  await db().sql`DELETE FROM sessions WHERE player_id = ${p.id} AND expires_at < NOW()`;
+  const s = await db().sql`SELECT data FROM saves WHERE player_id = ${p.id}`;
+  return json({ token: await createSession(p.id), player: publicPlayer(p), save: (s[0] as any)?.data ?? null,
+    created, event: eventInfo() }, created ? 201 : 200);
+}
+
 async function register(req: Request) {
   const b = await body(req);
   const username = String(b.username ?? "").trim().toLowerCase();
@@ -94,7 +143,7 @@ async function login(req: Request) {
   if (!p) throw new HttpError(401, "Username atau PIN salah.");
   if (p.locked_until && new Date(p.locked_until) > new Date())
     throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi 10 menit lagi.");
-  const ok = /^\d{4,6}$/.test(pin) &&
+  const ok = /^\d{4,6}$/.test(pin) && !!p.pin_hash && !!p.pin_salt &&
     timingSafeEqual(Buffer.from(hashPin(pin, p.pin_salt), "hex"), Buffer.from(p.pin_hash, "hex"));
   if (!ok) {
     await db().sql`
@@ -166,47 +215,51 @@ async function postDay(req: Request) {
     VALUES (${player.id}, ${r.day}, ${r.served}, ${r.goal}, ${r.income}, ${r.xp}, ${r.perfect}, ${r.avg.toFixed(2)}, ${r.level}, ${r.diff}, ${r.mudik})`;
   const ev = eventInfo();
   const counted = ev.status === "live";
-  const mine = await myStanding(player.id, ev);
+  const mine = await myStanding(player.id, periodRange(counted ? "event" : defaultPeriod(ev), ev));
   return json({ ok: true, counted, event: ev, ...mine }, 201);
 }
 
-async function myStanding(playerId: number | string, ev = eventInfo()) {
+async function myStanding(playerId: number | string, r: ReturnType<typeof periodRange>) {
   const rows = await db().sql`
     WITH t AS (
       SELECT player_id, SUM(income)::bigint AS total
-      FROM day_results WHERE created_at BETWEEN ${ev.start}::timestamptz AND ${ev.end}::timestamptz
+      FROM day_results WHERE created_at BETWEEN ${r.from}::timestamptz AND ${r.to}::timestamptz
       GROUP BY player_id
     )
     SELECT total, (SELECT COUNT(*) + 1 FROM t t2 WHERE t2.total > t.total)::int AS rank, (SELECT COUNT(*) FROM t)::int AS players
     FROM t WHERE player_id = ${playerId}`;
   const m = rows[0] as any;
-  return m ? { total: Number(m.total), rank: m.rank, players: m.players } : { total: 0, rank: null, players: null };
+  const base = { period: r.period };
+  return m ? { ...base, total: Number(m.total), rank: m.rank, players: m.players } : { ...base, total: 0, rank: null, players: null };
 }
 
-async function leaderboard() {
+async function leaderboard(req: Request) {
   const ev = eventInfo();
+  const q = new URL(req.url).searchParams.get("period");
+  const r = periodRange(q === "latihan" || q === "event" ? q : defaultPeriod(ev), ev);
   const rows = await db().sql`
     SELECT p.id, p.display_name, p.team, COALESCE(s.level, 1) AS level,
       COUNT(d.id)::int AS days, SUM(d.income)::bigint AS total, MAX(d.income)::bigint AS best,
-      SUM(d.perfect)::int AS perfect, SUM(d.served)::int AS served
+      SUM(d.perfect)::int AS perfect, SUM(d.served)::int AS served, MAX(d.created_at) AS last_at
     FROM day_results d
     JOIN players p ON p.id = d.player_id
     LEFT JOIN saves s ON s.player_id = p.id
-    WHERE d.created_at BETWEEN ${ev.start}::timestamptz AND ${ev.end}::timestamptz
+    WHERE d.created_at BETWEEN ${r.from}::timestamptz AND ${r.to}::timestamptz
     GROUP BY p.id, s.level
-    ORDER BY total DESC, best DESC
+    ORDER BY total DESC, best DESC, last_at ASC
     LIMIT 100`;
   const teams = await db().sql`
     SELECT p.team, COUNT(DISTINCT p.id)::int AS players, SUM(d.income)::bigint AS total
     FROM day_results d JOIN players p ON p.id = d.player_id
-    WHERE p.team <> '' AND d.created_at BETWEEN ${ev.start}::timestamptz AND ${ev.end}::timestamptz
+    WHERE p.team <> '' AND d.created_at BETWEEN ${r.from}::timestamptz AND ${r.to}::timestamptz
     GROUP BY p.team ORDER BY total DESC LIMIT 30`;
   const count = await db().sql`SELECT COUNT(*)::int AS n FROM players`;
   return json({
     event: ev,
+    period: r.period,
     registered: (count[0] as any).n,
-    rows: rows.map((r: any) => ({ id: String(r.id), name: r.display_name, team: r.team, level: r.level, days: r.days,
-      total: Number(r.total), best: Number(r.best), perfect: r.perfect, served: r.served })),
+    rows: rows.map((x: any) => ({ id: String(x.id), name: x.display_name, team: x.team, level: x.level, days: x.days,
+      total: Number(x.total), best: Number(x.best), perfect: x.perfect, served: x.served })),
     teams: teams.map((t: any) => ({ team: t.team, players: t.players, total: Number(t.total) })),
   });
 }
@@ -237,7 +290,7 @@ async function adminExport(req: Request) {
   requireAdmin(req);
   const ev = eventInfo();
   const rows = await db().sql`
-    SELECT p.username, p.display_name, p.team, COALESCE(s.level, 1) AS level,
+    SELECT p.username, p.display_name, p.email, p.team, COALESCE(s.level, 1) AS level,
       COUNT(d.id)::int AS days, COALESCE(SUM(d.income), 0)::bigint AS total, COALESCE(MAX(d.income), 0)::bigint AS best,
       COALESCE(SUM(d.served), 0)::int AS served, COALESCE(SUM(d.perfect), 0)::int AS perfect, p.created_at
     FROM players p
@@ -245,15 +298,16 @@ async function adminExport(req: Request) {
     LEFT JOIN day_results d ON d.player_id = p.id AND d.created_at BETWEEN ${ev.start}::timestamptz AND ${ev.end}::timestamptz
     GROUP BY p.id, s.level ORDER BY total DESC`;
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
-  const head = "peringkat,username,nama,tim,level,hari_event,total_pendapatan,rekor_harian,pelanggan,pas_banget,daftar\n";
+  const head = "peringkat,username,nama,email,tim,level,hari_event,total_pendapatan,rekor_harian,pelanggan,pas_banget,daftar\n";
   const csv = head + rows.map((r: any, i: number) =>
-    [i + 1, r.username, r.display_name, r.team, r.level, r.days, r.total, r.best, r.served, r.perfect, new Date(r.created_at).toISOString()].map(q).join(",")).join("\n");
+    [i + 1, r.username, r.display_name, r.email, r.team, r.level, r.days, r.total, r.best, r.served, r.perfect, new Date(r.created_at).toISOString()].map(q).join(",")).join("\n");
   return new Response("﻿" + csv, {
     headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="spbu-event.csv"', "cache-control": "no-store" },
   });
 }
 
 const routes: Record<string, (req: Request) => Promise<Response>> = {
+  "POST /api/join": join,
   "POST /api/register": register,
   "POST /api/login": login,
   "POST /api/logout": logout,

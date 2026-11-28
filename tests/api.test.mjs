@@ -71,3 +71,52 @@ test('admin terkunci tanpa kunci yang benar', async () => {
   assert.equal(s2, 200);
   assert.match(csv, /dinda/);
 });
+
+test('main tanpa PIN: nama + email membuat pemain, nama + email sama melanjutkan progres', async () => {
+  let [s, j] = await call('POST', '/api/join', { name: 'Raka', email: ' Ortu.Raka@Gmail.com ', team: 'Kelas 3' });
+  assert.equal(s, 201);
+  assert.equal(j.created, true);
+  assert.equal(j.player.name, 'Raka');
+  assert.equal(j.player.email, 'or***@gmail.com', 'email disamarkan');
+  const tok = j.token;
+  const save = { v: 3, name: 'Raka', diff: 'santai', day: 2, money: 30000, xp: 5, level: 1 };
+  [s] = await call('PUT', '/api/save', { save }, tok);
+  assert.equal(s, 200);
+  // perangkat lain: huruf besar/kecil boleh beda
+  [s, j] = await call('POST', '/api/join', { name: 'raka', email: 'ortu.raka@gmail.com' });
+  assert.equal(s, 200);
+  assert.equal(j.created, false);
+  assert.equal(j.save.money, 30000);
+  // teman memakai email orang tua yang sama = pemain lain
+  [s, j] = await call('POST', '/api/join', { name: 'Bima', email: 'ortu.raka@gmail.com' });
+  assert.equal(s, 201);
+  assert.equal(j.save, null);
+  // validasi
+  [s, j] = await call('POST', '/api/join', { name: 'Raka', email: 'bukan-email' });
+  assert.equal(s, 400);
+  [s, j] = await call('POST', '/api/join', { name: '', email: 'a@b.co' });
+  assert.equal(s, 400);
+  // akun tanpa PIN tidak bisa dimasuki lewat login PIN
+  [s] = await call('POST', '/api/login', { username: 'raka', pin: '1234' });
+  assert.equal(s, 401);
+});
+
+test('papan juara: email tidak pernah tampil, ada papan latihan sebelum event', async () => {
+  const [, a] = await call('POST', '/api/join', { name: 'Sari', email: 'sari@contoh.id' });
+  const day = { day: 1, served: 5, goal: 5, income: 120000, xp: 10, perfect: 3, avg: 2.6, level: 2, diff: 'santai', mudik: false };
+  let [s, j] = await call('POST', '/api/day', day, a.token);
+  assert.equal(s, 201);
+  assert.equal(j.period, 'event');
+  assert.equal(j.rank, 1, 'Sari 120.000 di atas Dinda 98.000');
+  [s, j] = await call('GET', '/api/leaderboard');
+  assert.equal(j.period, 'event');
+  assert.deepEqual(j.rows.slice(0, 2).map(r => r.name), ['Sari', 'Dinda']);
+  assert.equal(j.rows[0].best, 120000);
+  assert.ok(!JSON.stringify(j).includes('@'), 'tidak ada email di papan juara');
+  [s, j] = await call('GET', '/api/leaderboard?period=latihan');
+  assert.equal(s, 200);
+  assert.equal(j.period, 'latihan');
+  assert.equal(j.rows.length, 0, 'semua skor uji dibuat setelah event mulai');
+  const [, csv] = await call('GET', '/api/admin/export', null, null, { 'x-admin-key': 'kunci-admin-uji-123' });
+  assert.match(csv, /sari@contoh\.id/, 'panitia tetap bisa melihat email untuk menghubungi pemenang');
+});

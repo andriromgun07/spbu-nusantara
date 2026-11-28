@@ -39,3 +39,12 @@ test('ada dukungan 2.5D: proyeksi isometrik dan kotak 3D', () => {
   assert.match(inline, /const ISO=\(x,y,z=0\)=>/);
   assert.match(inline, /function box\(/);
 });
+
+test('masuk tanpa PIN: formulir nama + email, papan juara langsung & tanpa email', () => {
+  assert.match(html, /id="je"[^>]*type="email"|type="email"[^>]*id="je"/, 'kolom email');
+  assert.match(html, /input\[type=email\]/, 'kolom email diberi gaya');
+  assert.match(html, /\/join/, 'memanggil /api/join');
+  assert.ok(!/data-a="reg"/.test(html), 'tombol Daftar akun PIN dihapus');
+  assert.match(html, /setTimeout\(boardTick,8000\)/, 'papan juara memperbarui diri tiap 8 detik');
+  assert.match(html, /data-per="latihan"/, 'ada papan latihan');
+});

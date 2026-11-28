@@ -1,6 +1,6 @@
 # SPBU Nusantara — versi Netlify
 
-Game edukasi SPBU untuk anak (sasaran utama kelas 3 SD) yang juga seru untuk orang dewasa: pemain menjadi petugas SPBU cilik, memilih nozzle, mengisi sampai garis target, lalu menghitung harga, jumlah liter, atau uang kembalian. Ada akun pemain (username + PIN) dan skor event di **Netlify Database (Postgres)**.
+Game edukasi SPBU untuk anak (sasaran utama kelas 3 SD) yang juga seru untuk orang dewasa: pemain menjadi petugas SPBU cilik, memilih nozzle, mengisi sampai garis target, lalu menghitung harga, jumlah liter, atau uang kembalian. Pemain masuk cukup dengan **nama + email** (tanpa password) dan skornya tersimpan di **Netlify Database (Postgres)** untuk papan juara.
 
 ## Cara bermain (ringkas)
 - Tampilan 2,5D isometrik di kanvas (tanpa library 3D), jadi tetap ringan di HP.
@@ -18,7 +18,7 @@ Game edukasi SPBU untuk anak (sasaran utama kelas 3 SD) yang juga seru untuk ora
 | `public/index.html` | Tampilan & alur game (kanvas 2D, tanpa build) |
 | `public/logic.js` | Logika permainan tanpa tampilan: tugas, soal, petunjuk, bintang, level, pencapaian, saldo awal |
 | `tests/*.test.mjs` | Tes otomatis (`npm test`) |
-| `netlify/functions/api.mts` | API `/api/*`: daftar, masuk, simpan progres, kirim skor harian, papan juara, admin |
+| `netlify/functions/api.mts` | API `/api/*`: masuk nama + email (`/api/join`), akun PIN lama, simpan progres, kirim skor harian, papan juara, admin |
 | `netlify/database/migrations/20261127100000_init_spbu.sql` | Tabel `players`, `sessions`, `saves`, `day_results` — otomatis dijalankan Netlify saat deploy |
 | `package.json` | `@netlify/database` (paket ini yang memicu Netlify membuat database) |
 
@@ -55,10 +55,20 @@ Setelah deploy, cek log deploy ada tulisan `Netlify Database setup completed` da
 
 Nilai env var dibekukan per deploy — setelah mengubahnya, lakukan deploy ulang.
 
+## Masuk tanpa password (nama + email)
+- Pemain baru mengisi nama panggilan, email, dan tim/kelas (boleh kosong). Anak-anak memakai email orang tua.
+- Nama + email yang sama (huruf besar/kecil tidak berpengaruh) = pemain yang sama, jadi progres bisa dilanjutkan di HP lain.
+- Satu email boleh dipakai sampai 8 pemain dengan nama berbeda (misalnya anak dan teman-temannya).
+- Email tidak pernah tampil di papan juara; hanya panitia yang melihatnya lewat CSV admin.
+- Satu HP bisa menyimpan beberapa pemain ("Pilih pemain"), jadi anak dan teman bisa bergantian. "Lepas" hanya menghapus pemain dari HP itu, bukan dari server.
+- Akun lama (username + PIN) masih bisa masuk lewat tautan "Akun PIN lama".
+- Konsekuensi: siapa pun yang tahu nama + email seseorang bisa memakai akunnya. Cukup untuk event internal; jangan dipakai untuk hal penting.
+
 ## Aturan skor event
 - Setiap kali pemain menyelesaikan 1 hari game, hasilnya disimpan di tabel `day_results` (`income` = kas yang terkumpul hari itu).
 - Papan juara = **total kas yang dikumpulkan** dari semua hari yang selesai di antara `EVENT_START` dan `EVENT_END`. Ada juga papan per **tim/divisi**.
-- Sebelum event mulai, skor tetap tersimpan tapi tidak dihitung (mode latihan).
+- Sebelum event mulai, skor masuk **papan latihan** (tab Latihan) dan tidak dihitung untuk event. Saat event berjalan, papan otomatis menampilkan tab Event.
+- Papan juara memperbarui diri sendiri tiap 8 detik selama dibuka (tanpa reload). Kolom "Rekor 1 hari" = pendapatan tertinggi dalam satu hari.
 - Server menolak skor tidak wajar (di luar batas) dan hari yang selesai < 20 detik dari hari sebelumnya.
 - Catatan jujur: game berjalan di browser, jadi orang yang paham teknis tetap bisa memalsukan skor dalam batas wajar. Untuk hadiah, cek data mentah di tabel `day_results`.
 
@@ -70,13 +80,13 @@ npm test      # logika hitung, cek tombol & sintaks index.html, dan API dengan P
 Main di komputer sendiri (perlu Netlify CLI): `npx netlify-cli@latest dev`.
 
 ## Admin (butuh `ADMIN_KEY`)
-Reset PIN pemain yang lupa:
+Reset PIN pemain akun lama yang lupa:
 ```bash
 curl -X POST https://spbu-nusantara.netlify.app/api/admin/reset-pin \
   -H "x-admin-key: $ADMIN_KEY" -H "content-type: application/json" \
   -d '{"username":"budi","pin":"4321"}'
 ```
-Unduh rekap event (CSV, bisa dibuka di Excel):
+Unduh rekap event (CSV dengan kolom email, bisa dibuka di Excel):
 ```bash
 curl -H "x-admin-key: $ADMIN_KEY" https://spbu-nusantara.netlify.app/api/admin/export -o spbu-event.csv
 ```

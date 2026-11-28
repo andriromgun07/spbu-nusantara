@@ -158,7 +158,7 @@ canvas{display:block;width:100%;aspect-ratio:16/9;touch-action:manipulation}
 .del{font-size:14px;color:var(--mut);padding:8px 10px;min-height:48px;border:2px solid var(--line);border-radius:12px;font-weight:800}
 label{display:block;font-weight:800;font-size:15px;margin-top:4px}
 label small{font-weight:600;color:var(--mut)}
-input[type=text],input[type=password]{width:100%;font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px solid #d9c9ae;background:#fff;color:var(--ink);margin-top:4px}
+input[type=text],input[type=email],input[type=password]{width:100%;font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px solid #d9c9ae;background:#fff;color:var(--ink);margin-top:4px}
 input[type=password]{letter-spacing:4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -192,6 +192,19 @@ tr.me td{background:#fff4d0;font-weight:800}
 .tabs2{display:flex;gap:6px;flex-wrap:wrap}
 .tabs2 button{border:2px solid var(--line);border-radius:10px;padding:6px 12px;font-weight:800;min-height:44px}
 .tabs2 button[aria-pressed=true]{border-color:var(--info);background:var(--info-bg)}
+.tabs2.per{margin-top:8px}.tabs2.per button{min-height:40px;font-size:15px}
+.links{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;margin-top:12px}
+.lnk{background:none;border:0;color:var(--info);font-weight:800;text-decoration:underline;padding:8px 4px;min-height:44px;font-size:15px}
+.rk{display:inline-grid;place-items:center;min-width:28px;height:28px;border-radius:50%;font-weight:800}
+.rk.r1{background:#f2b705;color:#3d2c00}.rk.r2{background:#d5d9de;color:#2a2f36}.rk.r3{background:#e0a06a;color:#3b210c}
+table.lb td{vertical-align:middle}
+tr.up td{animation:lbup 1.6s ease-out}@keyframes lbup{from{background:#d9f2e2}to{background:transparent}}
+html.calm tr.up td{animation:none}
+.you{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:12px;padding:8px 12px;margin:8px 0}.you svg{width:24px;height:24px;flex:none}
+.live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin-top:8px}
+.live .dot{width:9px;height:9px;border-radius:50%;background:#1e9e52;flex:none;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.25}}
+html.calm .live .dot{animation:none}
+
 .toast{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#1f1b16;color:#fff;padding:10px 16px;border-radius:14px;font-weight:800;font-size:16px;text-align:center;pointer-events:none;opacity:0;transition:opacity .25s;max-width:calc(100% - 24px);z-index:20}
 .toast.on{opacity:1}
 .shake{animation:shake .35s}
@@ -285,35 +298,41 @@ function lsSet(){try{localStorage.setItem(LSK,JSON.stringify(LS))}catch(e){}}
 let LS=lsGet();
 if(typeof LS.calm!=='boolean'){try{LS.calm=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){LS.calm=false}}
 const applyCalm=()=>document.documentElement.classList.toggle('calm',!!LS.calm);applyCalm();
-let ME=null,EVENT=null,online='loading',cloudSave=null,LB=null,lbErr='';
+let EVENT=null,online='loading',LB=null,lbErr='',lbAt=0,lbPrev={},lbTimer=0;
 let P=null,S=null;
-async function api(path,method='GET',data){
- const h={'Content-Type':'application/json'};if(LS.token)h.Authorization='Bearer '+LS.token;
+// Pemain online di perangkat ini (bisa beberapa: anak dan temannya bergantian di satu HP).
+if(!LS.accts)LS.accts={};if(!LS.bk)LS.bk={};
+const ACC=id=>LS.accts[id]||null;
+const TOK=()=>P&&P.kind==='cloud'&&ACC(P.id)?ACC(P.id).token:null;
+async function api(path,method='GET',data,token){
+ const h={'Content-Type':'application/json'};const tk=token!==undefined?token:TOK();if(tk)h.Authorization='Bearer '+tk;
  let r;try{r=await fetch('/api'+path,{method,headers:h,body:data?JSON.stringify(data):undefined})}catch(e){const er=new Error('Tidak bisa terhubung ke server.');er.status=0;throw er}
  let d={};try{d=await r.json()}catch(e){}
- if(!r.ok){const er=new Error(d.error||('Server bermasalah ('+r.status+').'));er.status=r.status;if(r.status===401&&LS.token&&path!=='/login'){LS.token=null;lsSet();ME=null}throw er}
+ if(!r.ok){const er=new Error(d.error||('Server bermasalah ('+r.status+').'));er.status=r.status;throw er}
  return d}
+function keepAcc(d,email){const p=d.player,o=ACC(p.id)||{};LS.accts[p.id]={id:p.id,name:p.name,team:p.team||'',email:email||o.email||'',token:d.token,level:o.level||1,day:o.day||1,updated:Date.now()};lsSet();return LS.accts[p.id]}
 let saving=false,again=false,warned=false;
 async function save(){
  if(!S||!P)return;S.updated=Date.now();
  if(P.kind==='local'){LS.players[P.id]=clone(S);LS.last=P.id;lsSet();return}
- LS.backup={uid:P.id,s:clone(S)};lsSet();
+ LS.bk[P.id]=clone(S);const a=ACC(P.id);if(a){a.level=S.level;a.day=S.day;a.updated=S.updated}lsSet();
  if(saving){again=true;return}saving=true;
- try{await api('/save','PUT',{save:S});warned=false}catch(e){if(!warned){warned=true;toast(e.status===401?'Sesi habis. Progres disimpan di perangkat ini, masuk lagi nanti.':'Belum tersambung ke server. Progres disimpan di perangkat ini dulu.',3.5)}}
+ try{await api('/save','PUT',{save:S});warned=false}catch(e){if(!warned){warned=true;toast(e.status===401?'Sesi habis. Progres disimpan di perangkat ini dulu.':'Belum tersambung ke server. Progres disimpan di perangkat ini dulu.',3.5)}}
  saving=false;if(again){again=false;save()}
 }
-function pickSave(server){const b=LS.backup;if(b&&ME&&b.uid===ME.id&&b.s&&(!server||(b.s.updated||0)>(server.updated||0)))return b.s;return server}
+function pickSave(id,server){const b=LS.bk[id];if(b&&(!server||(b.updated||0)>(server.updated||0)))return b;return server}
 async function initOnline(){
- try{const e=await api('/event');EVENT=e.event;online='on'}catch(e){online='off';if(scr==='start')renderStart();return}
- if(LS.token){try{const d=await api('/me');ME=d.player;cloudSave=pickSave(d.save);EVENT=d.event}catch(e){}}
+ try{const e=await api('/event','GET',null,null);EVENT=e.event;online='on'}catch(e){online='off';if(scr==='start')renderStart();return}
+ // akun PIN versi lama di perangkat ini -> masukkan ke daftar pemain
+ if(LS.token){try{const d=await api('/me','GET',null,LS.token);keepAcc({...d,token:LS.token});if(LS.backup&&LS.backup.uid===d.player.id)LS.bk[d.player.id]=LS.backup.s}catch(e){}delete LS.token;delete LS.backup;lsSet()}
  if(scr==='start')renderStart();
 }
 const fmtD=s=>new Date(s).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' WIB';
 function evMsg(){if(!EVENT)return'';const n=esc(EVENT.name);if(EVENT.status==='live')return'<b>'+n+'</b> sedang berlangsung sampai '+fmtD(EVENT.end)+'.';if(EVENT.status==='upcoming')return'<b>'+n+'</b> mulai '+fmtD(EVENT.start)+'. Sebelum itu, skor dihitung latihan.';return'<b>'+n+'</b> sudah selesai. Terima kasih sudah ikut!'}
 async function sendDay(sum){
  if(!P||P.kind!=='cloud')return;const note=m=>{if(G.last)G.last.note=m;const el=$('#dayNote');if(el)el.innerHTML=m};
- try{const d=await api('/day','POST',sum);EVENT=d.event;
-  note(d.counted?'Skor tercatat untuk <b>'+esc(EVENT.name)+'</b>. Total kamu '+rp(d.total)+(d.rank?', peringkat '+d.rank+' dari '+d.players+' pemain.':'.'):evMsg())}
+ try{const d=await api('/day','POST',sum);EVENT=d.event;const rk=d.rank?', peringkat <b>'+d.rank+'</b> dari '+d.players+' pemain':'';
+  note(d.counted?'Skor tercatat untuk <b>'+esc(EVENT.name)+'</b>. Total kamu '+rp(d.total)+rk+'.':d.period==='latihan'?'Skor <b>latihan</b> tercatat. Total latihan '+rp(d.total)+rk+'. '+evMsg():evMsg())}
  catch(e){note('Skor hari ini belum tercatat: '+esc(e.message))}
 }
 
@@ -720,10 +739,10 @@ let toastT=0;function toast(s,sec=2.6){const t=$('#toast');t.textContent=s;t.cla
 function hud(){const s=S||L.newSave('','santai');
  $('#hKas').textContent=rp(s.money);$('#hDay').textContent=s.day;$('#hLv').textContent=s.level;$('#hStar').textContent=s.xp;
  const a=L.xpFor(s.level),b=L.xpFor(s.level+1);$('#hXp').style.width=clamp((s.xp-a)/(b-a)*100,0,100)+'%';
- $('#who').textContent=!S?'Jadi petugas SPBU cilik!':(P&&P.kind==='cloud'&&ME?'@'+ME.username:'Tanpa akun')+' • '+S.name+' • '+DIFF[S.diff].n}
+ $('#who').textContent=!S?'Jadi petugas SPBU cilik!':(P&&P.kind==='cloud'?'Ikut papan juara':'Offline')+' • '+S.name+' • '+DIFF[S.diff].n}
 
 /* ---------- LAYAR / MODAL ---------- */
-let scr='',form={diff:'santai'},delAsk=null,boardTab='event',busy=false,retFn=null;
+let scr='',form={diff:'santai'},delAsk=null,boardTab='event',boardPer=null,busy=false,retFn=null;
 const M=$('#modal'),MB=$('#mbox');
 function openM(h,name){scr=name;MB.innerHTML=h;M.classList.add('on');if(G.run)G.pause=true;releaseHold();MB.parentElement.scrollTop=0;setTimeout(()=>{const f=MB.querySelector('input,.btn.go,button');f&&f.focus({preventScroll:true})},30)}
 function closeM(){M.classList.remove('on');scr='';if(G.run)G.pause=false}
@@ -734,34 +753,46 @@ const HOWTO='<ol class="howto">'+
  '<li><svg viewBox="0 0 52 52" aria-hidden="true"><rect x="8" y="6" width="22" height="40" rx="5" fill="#157a42"/><circle cx="19" cy="18" r="7" fill="#fff"/><text x="19" y="22" font-size="10" font-weight="800" text-anchor="middle" fill="#1f1b16">90</text><path d="M30 20h8l4 6v14" stroke="#3d3d3d" stroke-width="4" fill="none" stroke-linecap="round"/></svg><span><b>Pilih nozzle</b>, lalu tekan <b>0</b>: "Dimulai dari nol ya!"</span></li>'+
  '<li><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="21" fill="#fff4d0" stroke="#f2b705" stroke-width="3"/><text x="26" y="33" font-size="20" font-weight="800" text-anchor="middle" fill="#5b4200">Rp</text></svg><span><b>Hitung</b> harganya (atau berapa liter), lalu <b>tahan tombol ISI</b> sampai garis Target.</span></li>'+
  '<li><svg viewBox="0 0 52 52" aria-hidden="true"><rect x="6" y="14" width="40" height="24" rx="4" fill="#157a42"/><circle cx="26" cy="26" r="7" fill="#e4f5ea"/></svg><span><b>Terima uang</b> dan hitung kembaliannya. Kumpulkan kas untuk membangun kedai, minimarket, dan merekrut karyawan!</span></li></ol>';
+function renderForm(){openM('<h2 id="mTitle">Main offline</h2><p class="note">Progres hanya tersimpan di perangkat ini dan tidak ikut papan juara.</p><label for="fn">Nama panggilan <small>(cukup nama panggilan saja)</small></label><input type="text" id="fn" maxlength="20" autocomplete="off" placeholder="contoh: Dinda"><h3>Pilih tingkat</h3>'+segDiff()+'<p class="note">Pemula: angka kecil, nozzle pintar, pelanggan lebih sabar. Kamu bisa naik tingkat sambil bermain.</p><p class="err" id="ferr"></p><button class="btn go" data-a="create">'+IC.play+'Buka SPBU!</button><button class="btn sec" data-a="back">'+IC.back+'Kembali</button>','form')}
+function accRow(a,i){return'<div class="accrow"><button class="acc" data-a="cloud" data-id="'+esc(a.id)+'">'+avatar(a.name,i)+'<span><b>'+esc(a.name)+'</b><small>Level '+(+a.level||1)+' • Hari '+(+a.day||1)+(a.team?' • '+esc(a.team):'')+'</small></span></button><button class="del" data-del="c:'+esc(a.id)+'" aria-label="Lepas pemain '+esc(a.name)+' dari perangkat ini">'+(delAsk==='c:'+a.id?'Yakin?':'Lepas')+'</button></div>'}
 function renderStart(){
  G.run=false;G.st=[];G.out=[];
+ const accs=Object.values(LS.accts).sort((a,b)=>(b.updated||0)-(a.updated||0));
  const locs=Object.entries(LS.players).sort((a,b)=>(b[1].updated||0)-(a[1].updated||0));
  let h='<h2 id="mTitle">Selamat datang di SPBU Nusantara!</h2><p class="lead">Mulai sebagai petugas SPBU cilik dengan satu pompa. Layani pelanggan, kumpulkan kas, lalu bangun kedai kopi, minimarket, dan rekrut karyawan!</p>';
- h+='<div class="row2"><button class="btn sec" data-a="howto">'+IC.info+'Cara main</button><button class="btn sec" data-a="settings">Suara & gerakan</button></div>';
+ h+='<div class="row2"><button class="btn sec" data-a="howto">'+IC.info+'Cara main</button><button class="btn sec" data-a="board">Papan Juara</button></div>';
  if(EVENT)h+='<p class="evb">'+evMsg()+'</p>';
- h+='<h3>Main tanpa akun</h3><p class="note">Progres tersimpan di perangkat ini saja.</p>';
- h+=locs.map(([id,s],i)=>'<div class="accrow"><button class="acc" data-a="local" data-id="'+esc(id)+'">'+avatar(s.name,i+1)+'<span><b>'+esc(s.name)+'</b><small>'+(s.v===3?'Level '+(+s.level||1)+' • Hari '+(+s.day||1)+' • '+esc((DIFF[s.diff]||DIFF.santai).n):'Versi lama, mulai lagi dari Hari 1')+'</small></span></button><button class="del" data-del="'+esc(id)+'" aria-label="Hapus pemain '+esc(s.name)+'">'+(delAsk===id?'Yakin?':'Hapus')+'</button></div>').join('');
- h+='<button class="btn '+(locs.length?'sec':'go')+'" data-a="new">'+IC.play+'Pemain baru</button>';
- h+='<h3>Akun event kantor</h3>';
  if(online==='loading')h+='<p class="note">Menghubungkan ke server…</p>';
- else if(online==='off')h+='<p class="note">Server belum tersambung. Kamu tetap bisa main tanpa akun.</p>';
- else if(ME){const cs=cloudSave;h+='<button class="acc" data-a="cloud">'+avatar(ME.name,0)+'<span><b>'+esc(ME.name)+'</b><small>@'+esc(ME.username)+(ME.team?' • '+esc(ME.team):'')+(cs&&cs.v===3?' • Level '+(+cs.level||1)+' • Hari '+(+cs.day||1):'')+'</small></span></button><button class="btn sec" data-a="logout">Keluar dari akun</button>'}
- else h+='<div class="row2"><button class="btn sec" data-a="login">Masuk</button><button class="btn sec" data-a="reg">Daftar akun</button></div><p class="note">Akun dipakai untuk papan juara event. Untuk anak-anak, cukup main tanpa akun atau minta bantuan orang tua.</p>';
+ if(accs.length)h+='<h3>Pilih pemain</h3>'+accs.map((a,i)=>accRow(a,i)).join('');
+ h+='<button class="btn '+(accs.length?'sec':'go')+'" data-a="join">'+IC.play+(accs.length?'Tambah pemain / teman':'Mulai main')+'</button>';
+ h+='<p class="note">Cukup isi nama dan email, tanpa password. Semua pemain ikut papan juara.</p>';
+ if(online==='off')h+='<p class="note">Server belum tersambung. Kamu tetap bisa main offline.</p>';
+ if(locs.length){h+='<h3>Main offline</h3><p class="note">Tersimpan di perangkat ini saja, tidak ikut papan juara.</p>';
+  h+=locs.map(([id,s],i)=>'<div class="accrow"><button class="acc" data-a="local" data-id="'+esc(id)+'">'+avatar(s.name,i+accs.length)+'<span><b>'+esc(s.name)+'</b><small>'+(s.v===3?'Level '+(+s.level||1)+' • Hari '+(+s.day||1)+' • '+esc((DIFF[s.diff]||DIFF.santai).n):'Versi lama, mulai lagi dari Hari 1')+'</small></span></button><button class="del" data-del="'+esc(id)+'" aria-label="Hapus pemain '+esc(s.name)+'">'+(delAsk===id?'Yakin?':'Hapus')+'</button></div>').join('')}
+ h+='<div class="links"><button class="lnk" data-a="settings">Suara & gerakan</button><button class="lnk" data-a="new">Main offline tanpa email</button>'+(online==='on'?'<button class="lnk" data-a="login">Akun PIN lama</button>':'')+'</div>';
  openM(h,'start');S=null;P=null;hud();renderPanel();$('#tabs').innerHTML='';dayHud();
 }
-function renderForm(){openM('<h2 id="mTitle">Pemain baru</h2><label for="fn">Nama panggilan <small>(cukup nama panggilan saja)</small></label><input type="text" id="fn" maxlength="20" autocomplete="off" placeholder="contoh: Dinda"><h3>Pilih tingkat</h3>'+segDiff()+'<p class="note">Pemula: angka kecil, nozzle pintar, pelanggan lebih sabar. Kamu bisa naik tingkat sambil bermain.</p><p class="err" id="ferr"></p><button class="btn go" data-a="create">'+IC.play+'Buka SPBU!</button><button class="btn sec" data-a="back">'+IC.back+'Kembali</button>','form')}
-function renderLogin(){openM('<h2 id="mTitle">Masuk</h2><label for="lu">Username</label><input type="text" id="lu" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false"><label for="lp">PIN</label><input type="password" id="lp" maxlength="6" inputmode="numeric" autocomplete="current-password"><p class="err" id="ferr"></p><button class="btn go" data-a="doLogin">Masuk</button><button class="btn sec" data-a="back">'+IC.back+'Kembali</button><p class="note">Lupa PIN? Minta panitia event untuk mereset PIN kamu.</p>','login')}
-function renderReg(){form={diff:'santai'};
- openM('<h2 id="mTitle">Daftar akun</h2><p>Akun menyimpan progres dan ikut papan juara event.</p><label for="rn">Nama panggilan <small>(tampil di papan juara)</small></label><input type="text" id="rn" maxlength="20" placeholder="contoh: Andri"><label for="ru">Username <small>(untuk masuk)</small></label><input type="text" id="ru" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="huruf kecil/angka, contoh: andri.r"><div class="two"><div><label for="rp">PIN <small>(4–6 angka)</small></label><input type="password" id="rp" maxlength="6" inputmode="numeric" autocomplete="new-password"></div><div><label for="rp2">Ulangi PIN</label><input type="password" id="rp2" maxlength="6" inputmode="numeric" autocomplete="new-password"></div></div><label for="rt">Tim / divisi <small>(boleh kosong)</small></label><input type="text" id="rt" maxlength="24" placeholder="contoh: IT Dev"><h3>Pilih tingkat</h3>'+segDiff()+'<p class="err" id="ferr"></p><button class="btn go" data-a="doReg">Daftar & buka SPBU</button><button class="btn sec" data-a="back">'+IC.back+'Kembali</button><p class="note">Jangan pakai PIN yang sama dengan ATM atau aplikasi bank.</p>','reg')}
+function renderJoin(pre){form={diff:'santai'};pre=pre||{};
+ openM('<h2 id="mTitle">Mulai main</h2><p>Isi nama dan email. Nama tampil di papan juara, <b>email tidak ditampilkan</b>.</p><label for="jn">Nama panggilan</label><input type="text" id="jn" maxlength="20" autocomplete="nickname" placeholder="contoh: Dinda" value="'+esc(pre.name||'')+'"><label for="je">Email <small>(anak-anak pakai email orang tua)</small></label><input type="email" id="je" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" inputmode="email" placeholder="nama@gmail.com" value="'+esc(pre.email||'')+'"><label for="jt">Tim / kelas <small>(boleh kosong)</small></label><input type="text" id="jt" maxlength="24" placeholder="contoh: IT Dev atau Kelas 3A" value="'+esc(pre.team||'')+'"><h3>Tingkat <small>(untuk pemain baru)</small></h3>'+segDiff()+'<p class="note">Sudah pernah main? Isi <b>nama dan email yang sama</b>, progresmu lanjut di HP mana pun. Satu email boleh dipakai beberapa anak, asal namanya beda.</p><p class="err" id="ferr">'+esc(pre.msg||'')+'</p><button class="btn go" data-a="doJoin">'+IC.play+'Main & ikut papan juara</button><button class="btn sec" data-a="back">'+IC.back+'Kembali</button>','join')}
 function ferr(m){const e=$('#ferr');if(e){e.textContent=m;e.classList.remove('shake');void e.offsetWidth;e.classList.add('shake')}}
+async function doJoin(){if(busy)return;const n=$('#jn').value.trim(),em=$('#je').value.trim(),t=$('#jt').value.trim();
+ if(n.length<2)return ferr('Isi nama panggilan dulu ya (minimal 2 huruf).');if(!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(em))return ferr('Alamat email belum benar. Contoh: nama@gmail.com');
+ busy=true;ferr('Menyiapkan SPBU…');
+ try{const d=await api('/join','POST',{name:n,email:em,team:t},null);EVENT=d.event;online='on';const a=keepAcc(d,em);P={kind:'cloud',id:a.id};
+  const sv=pickSave(a.id,d.save);S=sv?L.normSave(sv):L.newSave(a.name,form.diff);busy=false;if(!d.created)toast('Selamat datang lagi, '+a.name+'!');go()}
+ catch(e){busy=false;ferr(e.status===0?'Tidak bisa terhubung ke server. Coba lagi, atau main offline dulu.':e.message)}}
+function renderLogin(){openM('<h2 id="mTitle">Akun PIN lama</h2><p class="note">Untuk akun yang dulu dibuat dengan username dan PIN.</p><label for="lu">Username</label><input type="text" id="lu" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false"><label for="lp">PIN</label><input type="password" id="lp" maxlength="6" inputmode="numeric" autocomplete="current-password"><p class="err" id="ferr"></p><button class="btn go" data-a="doLogin">Masuk</button><button class="btn sec" data-a="back">'+IC.back+'Kembali</button>','login')}
 async function doLogin(){if(busy)return;const u=$('#lu').value.trim(),p=$('#lp').value;if(!u||!p){ferr('Isi username dan PIN.');return}
- busy=true;ferr('Sedang masuk…');try{const d=await api('/login','POST',{username:u,pin:p});LS.token=d.token;lsSet();ME=d.player;EVENT=d.event;cloudSave=pickSave(d.save);choose('cloud')}catch(e){ferr(e.message)}busy=false}
-async function doReg(){if(busy)return;const n=$('#rn').value.trim(),u=$('#ru').value.trim().toLowerCase(),p=$('#rp').value,p2=$('#rp2').value,t=$('#rt').value.trim();
- if(!n)return ferr('Isi nama panggilan.');if(!/^[a-z0-9_.]{3,20}$/.test(u))return ferr('Username 3–20 karakter: huruf kecil, angka, titik atau garis bawah.');if(!/^\d{4,6}$/.test(p))return ferr('PIN harus 4–6 angka.');if(p!==p2)return ferr('PIN dan ulangi PIN belum sama.');
- busy=true;ferr('Mendaftarkan…');try{const d=await api('/register','POST',{username:u,pin:p,name:n,team:t});LS.token=d.token;lsSet();ME=d.player;EVENT=d.event;cloudSave=null;P={kind:'cloud',id:ME.id};S=L.newSave(ME.name,form.diff);go()}catch(e){ferr(e.message)}busy=false}
-async function logout(){try{await api('/logout','POST')}catch(e){}LS.token=null;LS.backup=null;lsSet();ME=null;cloudSave=null;renderStart()}
-function choose(kind,id){if(kind==='cloud'){P={kind:'cloud',id:ME.id};S=L.normSave(cloudSave||{name:ME.name,diff:'santai'})}else{P={kind:'local',id};S=L.normSave(LS.players[id])}go()}
+ busy=true;ferr('Sedang masuk…');try{const d=await api('/login','POST',{username:u,pin:p},null);EVENT=d.event;const a=keepAcc(d);P={kind:'cloud',id:a.id};const sv=pickSave(a.id,d.save);S=L.normSave(sv||{name:a.name,diff:'santai'});busy=false;go()}catch(e){busy=false;ferr(e.message)}}
+function unlinkAcc(id){const a=ACC(id);if(a&&a.token)api('/logout','POST',null,a.token).catch(()=>{});delete LS.accts[id];delete LS.bk[id];lsSet();renderStart()}
+async function chooseCloud(id){const a=ACC(id);if(!a||busy)return;
+ const rejoin=m=>{renderJoin({name:a.name,email:a.email,team:a.team,msg:m});if(a.email){const x=M.querySelector('[data-a=doJoin]');x&&x.click()}};
+ if(!a.token)return rejoin('Masukkan email untuk melanjutkan.');
+ busy=true;let d=null;
+ try{d=await api('/me','GET',null,a.token)}catch(e){if(e.status===401){a.token=null;lsSet();busy=false;return rejoin('Sesi habis. Isi email untuk melanjutkan.')}}
+ busy=false;if(d){EVENT=d.event;online='on';a.name=d.player.name;a.team=d.player.team;lsSet()}
+ P={kind:'cloud',id};const sv=pickSave(id,d?d.save:null);S=sv?L.normSave(sv):L.newSave(a.name,'santai');go()}
+function choose(kind,id){if(kind==='cloud')return chooseCloud(id);P={kind:'local',id};S=L.normSave(LS.players[id]);go()}
 function go(){hud();save();renderPanel();showDayIntro()}
 function unlockedToday(){return L.CATALOG.filter(it=>it.day===S.day&&!L.itemState(S,it).done)}
 function showDayIntro(){
@@ -785,7 +816,7 @@ function showSummary(){const s=G.last;retFn=null;
  h+='<div class="stat"><div><small>Kamu melayani</small><b>'+s.served+' pelanggan</b></div>'+(s.staffServed||L.staffCount(S)?'<div><small>Karyawan melayani</small><b>'+s.staffServed+' pelanggan</b></div>':'<div><small>Kas sekarang</small><b>'+rp(s.kasEnd)+'</b></div>')+'<div><small>Pendapatan hari ini</small><b>'+rp(s.gained)+'</b></div><div><small>Target</small><b>'+(s.gained>=s.target?'✓ ':'')+rp(s.target)+'</b></div><div><small>Langsung benar</small><b>'+s.correct+' dari '+s.asked+' soal</b></div><div><small>Bintang didapat</small><b>'+s.sumStars+'</b></div></div>';
  h+='<div class="eq"><small>Hitung kas SPBU: kas awal + pendapatan'+(s.wage?' − gaji karyawan':'')+'</small><div><span class="n">'+rp(s.kasStart)+'</span> + <span class="n">'+rp(s.gained)+'</span>'+(s.wage?' − <span class="n">'+rp(s.wage)+'</span>':'')+' = <b>'+rp(s.kasEnd)+'</b></div></div>';
  if(s.ach.length)h+='<h3>Pencapaian baru</h3><div class="ach">'+s.ach.map(a=>'<span>'+IC.medal+esc(a.n)+'</span>').join('')+'</div>';
- h+='<p class="evb" id="dayNote">'+(s.note||(P.kind==='cloud'?'Mengirim skor ke server…':'Main tanpa akun: skor tidak ikut papan juara event.'))+'</p>';
+ h+='<p class="evb" id="dayNote">'+(s.note||(P.kind==='cloud'?'Mengirim skor ke server…':'Main offline: skor tidak ikut papan juara.'))+'</p>';
  h+='<div class="row2"><button class="btn sec" data-a="shop">Bangun & Rekrut</button><button class="btn sec" data-a="again">'+IC.redo+'Ulangi hari ini</button><button class="btn sec" data-a="board">Papan Juara</button><button class="btn sec" data-a="home">'+IC.back+'Menu awal</button></div><div class="acts"><button class="btn go" data-a="nextDay">Lanjut ke Hari '+(s.day+1)+IC.next+'</button></div>';
  openM(h,'sum')}
 function upIcon(id){const I={pump2:'<rect x="13" y="6" width="16" height="30" rx="3" fill="#f4f4f4" stroke="#c81e28" stroke-width="2"/><rect x="13" y="6" width="16" height="7" fill="#c81e28"/><text x="21" y="31" font-size="12" font-weight="800" text-anchor="middle" fill="#1f1b16">2</text>',pump3:'<rect x="13" y="6" width="16" height="30" rx="3" fill="#f4f4f4" stroke="#c81e28" stroke-width="2"/><rect x="13" y="6" width="16" height="7" fill="#c81e28"/><text x="21" y="31" font-size="12" font-weight="800" text-anchor="middle" fill="#1f1b16">3</text>',
@@ -803,38 +834,52 @@ function doBuy(id){if(G.run)return;const r=L.buy(S,id);if(!r.ok){toast(r.reason=
  sfx.cash();toast((r.name?'Selamat datang, '+r.name+'! ':r.item.n+' dibangun! ')+rp(r.before)+' − '+rp(r.cost)+' = '+rp(r.after),4.5);
  const ach=L.evaluateAchievements(S);if(ach.length)setTimeout(()=>toast('Pencapaian baru: '+ach.map(a=>a.n).join(', '),3.5),2600);
  hud();save();G.st=buildStations();buildTabs();tabsLive();showShop(retFn)}
-function showBoard(ret){retFn=ret;LB=null;lbErr='';if(online!=='on')boardTab='lokal';openM('','board');renderBoard();
- if(online==='on')api('/leaderboard').then(d=>{LB=d;EVENT=d.event;if(scr==='board')renderBoard()}).catch(e=>{lbErr=e.message;if(scr==='board')renderBoard()})}
+const myIds=()=>new Set(Object.keys(LS.accts));
+function loadBoard(){if(online!=='on')return;const per=boardPer?'?period='+boardPer:'';
+ api('/leaderboard'+per,'GET',null,null).then(d=>{if(boardPer&&d.period!==boardPer)return;const prev={};(LB&&LB.period===d.period?LB.rows:[]).forEach(r=>prev[r.id]=r.total);lbPrev=prev;LB=d;EVENT=d.event;boardPer=d.period;lbErr='';lbAt=Date.now();if(scr==='board')renderBoard()})
+ .catch(e=>{lbErr=e.message;if(scr==='board')renderBoard()})}
+function boardTick(){clearTimeout(lbTimer);if(scr!=='board')return;if(boardTab!=='lokal'&&document.visibilityState==='visible')loadBoard();lbTimer=setTimeout(boardTick,8000)}
+function showBoard(ret){retFn=ret;LB=null;lbErr='';lbAt=0;lbPrev={};boardPer=null;const hasLoc=Object.keys(LS.players).length>0;
+ if(online==='off'&&hasLoc)boardTab='lokal';else if(boardTab==='lokal'&&!hasLoc)boardTab='event';
+ openM('','board');renderBoard();clearTimeout(lbTimer);lbTimer=setTimeout(boardTick,8000);loadBoard()}
+function rankCell(i){return'<td><span class="rk'+(i<3?' r'+(i+1):'')+'">'+(i+1)+'</span></td>'}
 function renderBoard(){
- let h='<h2 id="mTitle">Papan Juara</h2>';const meId=ME&&P&&P.kind==='cloud'?ME.id:null;
- h+='<div class="tabs2">'+(online==='on'?'<button data-bt="event" aria-pressed="'+(boardTab==='event')+'">Pemain</button><button data-bt="tim" aria-pressed="'+(boardTab==='tim')+'">Tim</button>':'')+'<button data-bt="lokal" aria-pressed="'+(boardTab==='lokal')+'">Perangkat ini</button></div>';
+ let h='<h2 id="mTitle">Papan Juara</h2>';const mine=myIds(),hasLoc=Object.keys(LS.players).length>0;
+ h+='<div class="tabs2"><button data-bt="event" aria-pressed="'+(boardTab==='event')+'">Pemain</button><button data-bt="tim" aria-pressed="'+(boardTab==='tim')+'">Tim</button>'+(hasLoc?'<button data-bt="lokal" aria-pressed="'+(boardTab==='lokal')+'">Offline</button>':'')+'</div>';
  if(boardTab!=='lokal'){
-  if(EVENT)h+='<p class="evb">'+evMsg()+'</p>';
+  if(online==='off')h+='<p class="note">Server belum tersambung.</p>';
+  h+='<div class="tabs2 per" role="group" aria-label="Periode"><button data-per="latihan" aria-pressed="'+(boardPer==='latihan')+'">Latihan</button><button data-per="event" aria-pressed="'+(boardPer==='event')+'">Event</button></div>';
+  if(boardPer==='latihan')h+='<p class="evb">Papan <b>latihan</b>: skor sebelum event mulai.'+(EVENT&&EVENT.status==='upcoming'?' Event resmi mulai '+fmtD(EVENT.start)+'.':'')+'</p>';else if(EVENT)h+='<p class="evb">'+evMsg()+'</p>';
   if(lbErr)h+='<p class="note">'+esc(lbErr)+'</p>';
-  else if(!LB)h+='<p class="note">Memuat papan juara…</p>';
-  else if(boardTab==='event'){const r=LB.rows;h+=r.length?'<table><thead><tr><th>#</th><th>Pemain</th><th class="n">Lv</th><th class="n">Total event</th></tr></thead><tbody>'+r.map((x,i)=>'<tr class="'+(x.id===meId?'me':'')+'"><td>'+(i+1)+'</td><td>'+esc(x.name)+(x.team?'<br><small class="note">'+esc(x.team)+'</small>':'')+'</td><td class="n">'+(+x.level||1)+'</td><td class="n">'+rp(+x.total||0)+'<br><small class="note">'+(+x.days||0)+' hari</small></td></tr>').join('')+'</tbody></table>':'<p class="note">Belum ada skor event. Selesaikan satu hari saat event berlangsung untuk masuk papan.</p>';
-   h+='<p class="note">'+(+LB.registered||0)+' pemain terdaftar. Peringkat dari total pendapatan selama event.</p>'}
-  else{const t=LB.teams;h+=t.length?'<table><thead><tr><th>#</th><th>Tim</th><th class="n">Pemain</th><th class="n">Total</th></tr></thead><tbody>'+t.map((x,i)=>'<tr class="'+(ME&&x.team===ME.team?'me':'')+'"><td>'+(i+1)+'</td><td>'+esc(x.team)+'</td><td class="n">'+(+x.players||0)+'</td><td class="n">'+rp(+x.total||0)+'</td></tr>').join('')+'</tbody></table>':'<p class="note">Belum ada skor tim.</p>'}
+  if(!LB){if(!lbErr&&online!=='off')h+='<p class="note">Memuat papan juara…</p>'}
+  else if(boardTab==='event'){const r=LB.rows,me=r.findIndex(x=>mine.has(x.id));
+   if(me>=0)h+='<p class="you">'+IC.medal+'<span><b>'+esc(r[me].name)+'</b> peringkat <b>'+(me+1)+'</b> dari '+r.length+'</span></p>';
+   h+=r.length?'<table class="lb"><thead><tr><th>#</th><th>Pemain</th><th class="n">Rekor 1 hari</th><th class="n">Total</th></tr></thead><tbody>'+r.map((x,i)=>'<tr class="'+(mine.has(x.id)?'me':'')+(lbPrev[x.id]!=null&&lbPrev[x.id]!==x.total?' up':'')+'">'+rankCell(i)+'<td>'+esc(x.name)+'<br><small class="note">Lv '+(+x.level||1)+(x.team?' • '+esc(x.team):'')+'</small></td><td class="n">'+rp(+x.best||0)+'</td><td class="n">'+rp(+x.total||0)+'<br><small class="note">'+(+x.days||0)+' hari</small></td></tr>').join('')+'</tbody></table>':'<p class="note">Belum ada skor '+(LB.period==='latihan'?'latihan':'event')+'. Selesaikan satu hari di SPBU untuk masuk papan!</p>';
+   h+='<p class="note">Peringkat dari total pendapatan. '+(+LB.registered||0)+' pemain terdaftar.</p>'}
+  else{const t=LB.teams,myTeams=new Set(Object.values(LS.accts).map(a=>a.team).filter(Boolean));h+=t.length?'<table class="lb"><thead><tr><th>#</th><th>Tim</th><th class="n">Pemain</th><th class="n">Total</th></tr></thead><tbody>'+t.map((x,i)=>'<tr class="'+(myTeams.has(x.team)?'me':'')+'">'+rankCell(i)+'<td>'+esc(x.team)+'</td><td class="n">'+(+x.players||0)+'</td><td class="n">'+rp(+x.total||0)+'</td></tr>').join('')+'</tbody></table>':'<p class="note">Belum ada skor tim. Isi "Tim / kelas" saat mulai main supaya timmu muncul.</p>'}
+  if(lbAt)h+='<p class="live"><span class="dot" aria-hidden="true"></span>Langsung: diperbarui otomatis tiap 8 detik (terakhir '+new Date(lbAt).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+')</p>';
  }else{const rows=Object.entries(LS.players).map(([id,s])=>({nick:s.name,level:+s.level||1,xp:+s.xp||0,me:P&&P.kind==='local'&&P.id===id})).sort((a,b)=>b.xp-a.xp);
-  h+=rows.length?'<table><thead><tr><th>#</th><th>Pemain</th><th class="n">Lv</th><th class="n">Bintang</th></tr></thead><tbody>'+rows.map((r,i)=>'<tr class="'+(r.me?'me':'')+'"><td>'+(i+1)+'</td><td>'+esc(r.nick)+'</td><td class="n">'+r.level+'</td><td class="n">'+r.xp+'</td></tr>').join('')+'</tbody></table>':'<p class="note">Belum ada pemain di perangkat ini.</p>'}
- h+='<button class="btn go" data-a="ret">'+IC.back+'Kembali</button>';MB.innerHTML=h}
+  h+='<p class="note">Pemain offline di perangkat ini, tidak ikut papan juara.</p>'+(rows.length?'<table class="lb"><thead><tr><th>#</th><th>Pemain</th><th class="n">Lv</th><th class="n">Bintang</th></tr></thead><tbody>'+rows.map((r,i)=>'<tr class="'+(r.me?'me':'')+'">'+rankCell(i)+'<td>'+esc(r.nick)+'</td><td class="n">'+r.level+'</td><td class="n">'+r.xp+'</td></tr>').join('')+'</tbody></table>':'')}
+ h+='<button class="btn go" data-a="ret">'+IC.back+'Kembali</button>';
+ const box=MB.parentElement,sc=box.scrollTop,fa=document.activeElement&&MB.contains(document.activeElement)?(document.activeElement.dataset.bt||document.activeElement.dataset.per||document.activeElement.dataset.a):null;
+ MB.innerHTML=h;box.scrollTop=sc;if(fa){const f=MB.querySelector('[data-bt="'+fa+'"],[data-per="'+fa+'"],[data-a="'+fa+'"]');f&&f.focus({preventScroll:true})}}
 const backTo=name=>name==='sum'?showSummary:name==='pause'?showPause:name==='intro'?showDayIntro:name==='start'?renderStart:()=>closeM();
 M.addEventListener('click',e=>{
  const t=e.target;let b;ac();
- if(b=t.closest('[data-del]')){const id=b.dataset.del;if(delAsk===id){delete LS.players[id];lsSet();delAsk=null}else delAsk=id;renderStart();return}
+ if(b=t.closest('[data-del]')){const id=b.dataset.del;if(delAsk===id){delAsk=null;if(id.startsWith('c:')){unlinkAcc(id.slice(2));return}delete LS.players[id];lsSet()}else delAsk=id;renderStart();return}
  if(b=t.closest('[data-d]')){form.diff=b.dataset.d;b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));return}
  if(b=t.closest('[data-set]')){const[k,v]=b.dataset.set.split(':');LS[k]=v==='1';lsSet();applyCalm();showSettings(retFn);if(k==='mute'&&!LS.mute)sfx.pop();return}
  if(b=t.closest('[data-buy]')){doBuy(b.dataset.buy);return}
- if(b=t.closest('[data-bt]')){boardTab=b.dataset.bt;renderBoard();return}
+ if(b=t.closest('[data-bt]')){boardTab=b.dataset.bt;renderBoard();if(boardTab!=='lokal'&&!LB)loadBoard();return}
+ if(b=t.closest('[data-per]')){if(boardPer!==b.dataset.per){boardPer=b.dataset.per;LB=null;lbPrev={};renderBoard();loadBoard()}return}
  if(!(b=t.closest('[data-a]')))return;const k=b.dataset.a,from=scr;
- if(k==='cloud')choose('cloud');
+ if(k==='cloud')choose('cloud',b.dataset.id);
  else if(k==='local')choose('local',b.dataset.id);
  else if(k==='new'){form={diff:'santai'};renderForm()}
  else if(k==='login')renderLogin();
- else if(k==='reg')renderReg();
+ else if(k==='join')renderJoin();
+ else if(k==='doJoin')doJoin();
  else if(k==='doLogin')doLogin();
- else if(k==='doReg')doReg();
- else if(k==='logout')logout();
  else if(k==='back')renderStart();
  else if(k==='create'){const nm=$('#fn').value.trim();if(!nm){ferr('Isi nama panggilan dulu ya.');return}const id='p'+Date.now().toString(36);P={kind:'local',id};S=L.newSave(nm,form.diff);go()}
  else if(k==='play'){S.tut=true;save();startDay()}
@@ -847,7 +892,7 @@ M.addEventListener('click',e=>{
  else if(k==='home'){save();renderStart()}
  else if(k==='ret'){const f=retFn;retFn=null;f?f():closeM()}
 });
-M.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.target.tagName!=='INPUT')return;e.preventDefault();const m={form:'create',login:'doLogin',reg:'doReg'}[scr];if(m){const x=M.querySelector('[data-a='+m+']');x&&x.click()}});
+M.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.target.tagName!=='INPUT')return;e.preventDefault();const m={form:'create',login:'doLogin',join:'doJoin'}[scr];if(m){const x=M.querySelector('[data-a='+m+']');x&&x.click()}});
 $('#bMenu').onclick=()=>{ac();if(G.run)showPause();else if(S)showDayIntro();else renderStart()};
 $('#bShop').onclick=()=>{ac();if(!S){toast('Pilih pemain dulu ya.');return}if(G.run){toast('Bangun & rekrut bisa setelah SPBU tutup.');return}showShop(backTo(scr||'intro'))};
 $('#bBoard').onclick=()=>{ac();showBoard(G.run?()=>closeM():backTo(scr||(S?'intro':'start')))};
