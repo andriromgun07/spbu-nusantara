@@ -22,6 +22,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Nunito,system
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 button:focus-visible,input:focus-visible{outline:4px solid var(--info);outline-offset:2px}
 button:disabled{cursor:default}
+.panel svg,.box svg,header svg{max-width:96px;max-height:96px}
+.dayhud svg{width:20px;height:20px;flex:none}
 .batik{height:10px;background:radial-gradient(circle at 25% 50%,var(--red) 0 3px,transparent 3.5px) 0 0/20px 10px,radial-gradient(ellipse 5px 3px at 50% 50%,#fff 0 99%,transparent 100%) 0 0/20px 10px,var(--red)}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px max(2vw,12px);max-width:1400px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:8px;margin-right:auto}
@@ -642,7 +644,7 @@ function tabsLive(){document.querySelectorAll('#tabs .tab').forEach(b=>{const i=
  b.querySelector('span').textContent=s.staff?s.staff.name+' bekerja':wait?(i===G.sel?'Sedang dilayani':'Menunggu!'):s.q.length?'Datang…':'Kosong'})}
 function dayHud(){const el=$('#dayhud');if(!G.run||!S){el.innerHTML='';return}const hr=6+15*clamp(G.t/G.len,0,1),hh=Math.floor(hr),mm=Math.floor((hr-hh)*60/10)*10;
  const pct=clamp(G.gained/G.target*100,0,100);
- el.innerHTML='<span class="clock">'+IC.clock+String(hh).padStart(2,'0')+'.'+String(mm).padStart(2,'0')+(G.closing?' <b>Tutup</b>':'')+'</span><span class="tgt"><small>Target hari ini</small><span class="bar"><i style="width:'+pct+'%"></i></span><b>'+rp(G.gained)+' / '+rp(G.target)+'</b>'+(G.gained>=G.target?' '+IC.ok:'')+'</span>'}
+ el.innerHTML='<span class="clock">'+IC.clock+String(hh).padStart(2,'0')+'.'+String(mm).padStart(2,'0')+(G.closing?' <b>Tutup</b>':'')+'</span><span class="tgt"><small>Target hari ini</small><span class="bar"><i style="width:'+pct+'%"></i></span><b>'+rp(G.gained)+' / '+rp(G.target)+(G.gained>=G.target?' '+IC.ok:'')+'</b></span>'}
 function renderPanel(){
  if(!S){svcEl.innerHTML='<div class="idle">'+mascot('happy')+'<p>Halo! Pilih pemain dulu untuk mulai bermain.</p><button class="btn go" data-a="home">'+IC.play+' Mulai</button></div>';return}
  if(!G.run){svcEl.innerHTML='<div class="idle">'+mascot('happy')+'<p>SPBU '+esc(S.name)+' siap buka. Hari ke-'+S.day+'.</p><button class="btn go" data-a="intro">'+IC.play+' Buka SPBU</button></div>';return}
